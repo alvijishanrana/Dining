@@ -1,0 +1,529 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+    <!-- Dashboard Header -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2>Manager Dashboard</h2>
+        <div class="btn-group">
+            <a href="{% url 'financial_summary' %}" class="btn btn-info">
+                <i class="fas fa-chart-bar"></i> Financial Summary
+            </a>
+            <a href="{% url 'set_meal_rate' %}" class="btn btn-warning">
+                <i class="fas fa-money-bill"></i> Set Meal Rates
+            </a>
+        </div>
+    </div>
+
+    <!-- Quick Stats -->
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="card bg-primary text-white">
+                <div class="card-body">
+                    <h6>Active Users</h6>
+                    <h3>{{ active_users.count }}</h3>
+                    <small>Meal Active</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-success text-white">
+                <div class="card-body">
+                    <h6>Pending Requests</h6>
+                    <h3>{{ pending_guest_requests }}</h3>
+                    <small>Guest Feast</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-warning text-white">
+                <div class="card-body">
+                    <h6>Pending Complaints</h6>
+                    <h3>{{ pending_complaints }}</h3>
+                    <small>Need Attention</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card bg-info text-white">
+                <div class="card-body">
+                    <h6>Today's Meals</h6>
+                    <h3>{{ today_meals_taken }}</h3>
+                    <small>Meals Taken</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <!-- Left Column: User Management -->
+<div class="col-md-6">
+    <!-- Search Section -->
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5 class="mb-0">Search Users</h5>
+        </div>
+        <div class="card-body">
+            <form method="GET" class="row g-3">
+                <div class="col-md-8">
+                    <input type="text" name="q" class="form-control" placeholder="Search by room number, name, or mobile..." value="{{ query }}">
+                </div>
+                <div class="col-md-4">
+                    <button type="submit" class="btn btn-primary">Search</button>
+                    <a href="{% url 'manager_dashboard' %}" class="btn btn-secondary">Clear</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- User List -->
+    <div class="card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0">Users</h5>
+            <span class="badge bg-primary">{{ users.count }} users</span>
+        </div>
+        <div class="card-body" style="max-height: 600px; overflow-y: auto;">
+            {% for user_obj in users %}
+            <div class="card mb-2 user-card">
+                <div class="card-body">
+                    <h6>{{ user_obj.get_full_name }}</h6>
+                    <p class="mb-1">
+                        <strong>Room:</strong> {{ user_obj.userprofile.room_number }} | 
+                        <strong>Mobile:</strong> {{ user_obj.userprofile.mobile_number }}
+                    </p>
+                    <p class="mb-1">
+                        <strong>Balance:</strong> ৳{{ user_obj.userprofile.balance }} | 
+                        <strong>Meal Type:</strong> 
+                        <span class="badge {% if user_obj.userprofile.meal_type == 'full' %}bg-primary{% else %}bg-secondary{% endif %}">
+                            {{ user_obj.userprofile.meal_type|title }}
+                        </span>
+                    </p>
+                    <p class="mb-1">
+                        <strong>Status:</strong> 
+                        <span class="{% if user_obj.userprofile.meal_active %}meal-status-active{% else %}meal-status-inactive{% endif %}">
+                            {{ user_obj.userprofile.meal_active|yesno:"Active,Inactive" }}
+                        </span>
+                    </p>
+                    <div class="btn-group btn-group-sm">
+                        <form method="POST" action="{% url 'toggle_user_meal_status' user_obj.id %}" class="d-inline">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-sm {% if user_obj.userprofile.meal_active %}btn-warning{% else %}btn-success{% endif %}">
+                                {{ user_obj.userprofile.meal_active|yesno:"Deactivate,Activate" }}
+                            </button>
+                        </form>
+                        <a href="{% url 'recharge_account' user_obj.id %}" class="btn btn-primary btn-sm">Recharge</a>
+                        <button type="button" class="btn btn-info btn-sm user-detail-btn" 
+                                data-user-id="{{ user_obj.id }}"
+                                data-user-name="{{ user_obj.get_full_name }}">
+                            Details
+                        </button>
+                    </div>
+                </div>
+            </div>
+            {% empty %}
+            <p class="text-muted">No users found.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<!-- Single Modal for User Details -->
+<div class="modal fade" id="userDetailModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="userModalTitle">User Details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="userModalBody">
+                <div class="text-center">
+                    <div class="spinner-border" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="mt-2">Loading user details...</p>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const userDetailButtons = document.querySelectorAll('.user-detail-btn');
+    const userModal = new bootstrap.Modal(document.getElementById('userDetailModal'));
+    const userModalTitle = document.getElementById('userModalTitle');
+    const userModalBody = document.getElementById('userModalBody');
+    
+    userDetailButtons.forEach(button => {
+        button.addEventListener('click', function() {
+            const userId = this.getAttribute('data-user-id');
+            const userName = this.getAttribute('data-user-name');
+            loadUserDetails(userId, userName);
+        });
+    });
+    
+    function loadUserDetails(userId, userName) {
+        // Show loading state
+        userModalTitle.textContent = `${userName} - Details`;
+        userModalBody.innerHTML = `
+            <div class="text-center">
+                <div class="spinner-border" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+                <p class="mt-2">Loading user details...</p>
+            </div>
+        `;
+        
+        // Show modal immediately with loading state
+        userModal.show();
+        
+        // Make AJAX call to get user details - using the correct URL name
+        fetch(`{% url 'get_user_details' 0 %}`.replace('0', userId))
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('Network response was not ok');
+                }
+                return response.json();
+            })
+            .then(data => {
+                if (data.success) {
+                    updateModalContent(data.user_data, userName);
+                } else {
+                    showError('Failed to load user details: ' + (data.error || 'Unknown error'));
+                }
+            })
+            .catch(error => {
+                console.error('Error loading user details:', error);
+                showError('Error loading user details. Please try again.');
+            });
+    }
+    
+    function updateModalContent(userData, userName) {
+        userModalTitle.textContent = `${userName} - Details`;
+        
+        // Format the modal content with the user data
+        userModalBody.innerHTML = `
+            <p><strong>Room:</strong> ${userData.room_number}</p>
+            <p><strong>Mobile:</strong> ${userData.mobile_number}</p>
+            <p><strong>Email:</strong> ${userData.email}</p>
+            <p><strong>Balance:</strong> ৳${userData.balance}</p>
+            <p><strong>Meal Type:</strong> ${userData.meal_type}</p>
+            <p><strong>Status:</strong> ${userData.meal_active ? 'Active' : 'Inactive'}</p>
+            <p><strong>Meal Rate:</strong> ৳${userData.meal_rate}</p>
+            
+            <h6>This Month's Meals:</h6>
+            <p>Total Meals: ${userData.monthly_meals_count}</p>
+            <p>Total Cost: ৳${userData.monthly_meals_cost}</p>
+        `;
+    }
+    
+    function showError(message) {
+        userModalBody.innerHTML = `
+            <div class="alert alert-danger" role="alert">
+                ${message}
+            </div>
+        `;
+    }
+    
+    // Clear modal content when hidden to prevent flickering on next open
+    document.getElementById('userDetailModal').addEventListener('hidden.bs.modal', function() {
+        userModalBody.innerHTML = `
+            <div class="text-center">
+                <div class="spinner-border" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+                <p class="mt-2">Loading user details...</p>
+            </div>
+        `;
+    });
+});
+</script>
+
+<style>
+.user-card {
+    transition: all 0.2s ease;
+}
+
+.user-card:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+
+/* Prevent any potential flickering */
+.modal-backdrop {
+    background-color: rgba(0, 0, 0, 0.5);
+}
+
+.modal.fade .modal-dialog {
+    transition: transform 0.15s ease-out;
+}
+</style>
+
+        <!-- Right Column: Management Tools -->
+        <div class="col-md-6">
+            <!-- Quick Actions -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <h5 class="mb-0">Quick Actions</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <a href="{% url 'create_notice' %}" class="btn btn-outline-primary w-100 mb-2">
+                                <i class="fas fa-bullhorn"></i> Create Notice
+                            </a>
+                        </div>
+                        <div class="col-6">
+                            <a href="{% url 'create_feast' %}" class="btn btn-outline-success w-100 mb-2">
+                                <i class="fas fa-utensils"></i> Create Feast
+                            </a>
+                        </div>
+                        <div class="col-6">
+                            <a href="{% url 'guest_feast_requests' %}" class="btn btn-outline-warning w-100 mb-2">
+                                <i class="fas fa-user-plus"></i> Guest Requests
+                                {% if pending_guest_requests > 0 %}
+                                <span class="badge bg-danger">{{ pending_guest_requests }}</span>
+                                {% endif %}
+                            </a>
+                        </div>
+                        <div class="col-6">
+                            <a href="{% url 'complaint_list' %}" class="btn btn-outline-danger w-100 mb-2">
+                                <i class="fas fa-exclamation-circle"></i> Complaints
+                                {% if pending_complaints > 0 %}
+                                <span class="badge bg-danger">{{ pending_complaints }}</span>
+                                {% endif %}
+                            </a>
+                        </div>
+                        <div class="col-6">
+                            <a href="{% url 'set_meal_rate' %}" class="btn btn-outline-info w-100 mb-2">
+                                <i class="fas fa-cog"></i> Meal Rates
+                            </a>
+                        </div>
+                        <div class="col-6">
+                            <a href="{% url 'financial_summary' %}" class="btn btn-outline-dark w-100 mb-2">
+                                <i class="fas fa-chart-pie"></i> Finance
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Active Users Meal Tracking -->
+            <!-- Active Users Meal Tracking -->
+            <div class="card mb-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0">Today's Meal Tracking ({{ today }})</h5>
+                    <span class="badge bg-primary">Total Full Meals: {{ today_meals_taken }}</span>
+                    <a href="{% url 'active_users' %}" class="btn btn-sm btn-outline-primary">Public View</a>
+                </div>
+                
+                <!-- Search Bar for Active Users -->
+                <div class="card-body border-bottom">
+                    <form method="GET" class="row g-2">
+                        <div class="col-md-8">
+                            <input type="text" 
+                                name="active_user_search" 
+                                class="form-control" 
+                                placeholder="Search active users by room number or name..." 
+                                value="{{ active_user_search }}">
+                        </div>
+                        <div class="col-md-2">
+                            <button type="submit" class="btn btn-primary w-100">Search</button>
+                        </div>
+                        <div class="col-md-2">
+                            <a href="{% url 'manager_dashboard' %}" class="btn btn-outline-secondary w-100">Clear</a>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="card-body" style="max-height: 500px; overflow-y: auto;">
+                    {% if active_user_search and not user_meal_data %}
+                        <div class="alert alert-warning text-center">
+                            <i class="fas fa-search"></i> No active users found matching "{{ active_user_search }}"
+                        </div>
+                    {% endif %}
+                    
+                    {% for user_data in user_meal_data %}
+                    <div class="card mb-3 border-{% if user_data.Lunch_meal and user_data.Lunch_meal.taken and user_data.dinner_meal and user_data.dinner_meal.taken %}success{% else %}light{% endif %}">
+                        <div class="card-body">
+                            <div class="d-flex justify-content-between align-items-start">
+                                <div>
+                                    <h6 class="mb-1">
+                                        <strong>{{ user_data.profile.user.get_full_name|default:user_data.profile.user.username }}</strong>
+                                        - Room {{ user_data.profile.room_number }}
+                                    </h6>
+                                    <small class="text-muted">
+                                        Meal Type: {{ user_data.profile.meal_type|title }} 
+                                        (৳{{ user_data.profile.get_meal_rate }})
+                                    </small>
+                                    <br>
+                                    <small class="text-muted">
+                                        Balance: <strong>৳{{ user_data.profile.balance }}</strong>
+                                    </small>
+                                </div>
+                                {% if user_data.Lunch_meal and user_data.Lunch_meal.taken and user_data.dinner_meal and user_data.dinner_meal.taken %}
+                                    <span class="badge bg-success">Full Day ✓</span>
+                                {% elif user_data.Lunch_meal and user_data.Lunch_meal.taken or user_data.dinner_meal and user_data.dinner_meal.taken %}
+                                    <span class="badge bg-warning text-dark">Partial Day</span>
+                                {% else %}
+                                    <span class="badge bg-secondary">No Meals</span>
+                                {% endif %}
+                            </div>
+
+                            <div class="row mt-3">
+                                <!-- Lunch Meal -->
+                                <div class="col-md-6">
+                                    <div class="d-flex align-items-center justify-content-between">
+                                        <form method="POST" class="d-inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="user_id" value="{{ user_data.profile.user.id }}">
+                                            <input type="hidden" name="meal_type" value="Lunch">
+                                            
+                                            {% if user_data.Lunch_meal %}
+                                                <input type="hidden" name="action" value="toggle">
+                                                <button type="submit" class="btn btn-sm {% if user_data.Lunch_meal.taken %}btn-success{% else %}btn-outline-secondary{% endif %}">
+                                                    <i class="fas {% if user_data.Lunch_meal.taken %}fa-check-circle{% else %}fa-times-circle{% endif %}"></i>
+                                                    Lunch: {% if user_data.Lunch_meal.taken %}Taken{% else %}Not Taken{% endif %}
+                                                </button>
+                                                {% if user_data.Lunch_meal.requested_for_night %}
+                                                    <span class="badge bg-info ms-1">Night</span>
+                                                {% endif %}
+                                            {% else %}
+                                                <input type="hidden" name="action" value="set_taken">
+                                                <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                                    <i class="fas fa-times-circle"></i>
+                                                    Lunch: Not Taken
+                                                </button>
+                                            {% endif %}
+                                        </form>
+                                    </div>
+                                </div>
+                                
+                                <!-- Dinner Meal -->
+                                <div class="col-md-6">
+                                    <div class="d-flex align-items-center justify-content-between">
+                                        <form method="POST" class="d-inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="user_id" value="{{ user_data.profile.user.id }}">
+                                            <input type="hidden" name="meal_type" value="dinner">
+                                            
+                                            {% if user_data.dinner_meal %}
+                                                <input type="hidden" name="action" value="toggle">
+                                                <button type="submit" class="btn btn-sm {% if user_data.dinner_meal.taken %}btn-success{% else %}btn-outline-secondary{% endif %}">
+                                                    <i class="fas {% if user_data.dinner_meal.taken %}fa-check-circle{% else %}fa-times-circle{% endif %}"></i>
+                                                    Dinner: {% if user_data.dinner_meal.taken %}Taken{% else %}Not Taken{% endif %}
+                                                </button>
+                                            {% else %}
+                                                <input type="hidden" name="action" value="set_taken">
+                                                <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                                    <i class="fas fa-times-circle"></i>
+                                                    Dinner: Not Taken
+                                                </button>
+                                            {% endif %}
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- Quick Actions -->
+                            <div class="row mt-2">
+                                <div class="col-12">
+                                    <small class="text-muted">Quick Actions:</small>
+                                    <div class="btn-group btn-group-sm mt-1">
+                                        <form method="POST" class="d-inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="user_id" value="{{ user_data.profile.user.id }}">
+                                            <input type="hidden" name="meal_type" value="Lunch">
+                                            <input type="hidden" name="action" value="set_taken">
+                                            <button type="submit" class="btn btn-outline-primary btn-sm">Mark Lunch</button>
+                                        </form>
+                                        <form method="POST" class="d-inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="user_id" value="{{ user_data.profile.user.id }}">
+                                            <input type="hidden" name="meal_type" value="dinner">
+                                            <input type="hidden" name="action" value="set_taken">
+                                            <button type="submit" class="btn btn-outline-primary btn-sm">Mark Dinner</button>
+                                        </form>
+                                        <form method="POST" class="d-inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="user_id" value="{{ user_data.profile.user.id }}">
+                                            <input type="hidden" name="meal_type" value="Lunch">
+                                            <input type="hidden" name="action" value="set_not_taken">
+                                            <button type="submit" class="btn btn-outline-warning btn-sm">Unmark Lunch</button>
+                                        </form>
+                                        <form method="POST" class="d-inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="user_id" value="{{ user_data.profile.user.id }}">
+                                            <input type="hidden" name="meal_type" value="dinner">
+                                            <input type="hidden" name="action" value="set_not_taken">
+                                            <button type="submit" class="btn btn-outline-warning btn-sm">Unmark Dinner</button>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% empty %}
+                    <div class="text-center py-4">
+                        <i class="fas fa-users fa-2x text-muted mb-2"></i>
+                        <p class="text-muted">No active users found.</p>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- System Alerts -->
+            <div class="card">
+                <div class="card-header">
+                    <h5 class="mb-0">System Alerts</h5>
+                </div>
+                <div class="card-body">
+                    {% if low_balance_users %}
+                    <div class="alert alert-warning">
+                        <h6><i class="fas fa-exclamation-triangle"></i> Low Balance Users</h6>
+                        <ul class="mb-0">
+                            {% for user in low_balance_users %}
+                            <li>{{ user.user.get_full_name }} - Room {{ user.room_number }}: ৳{{ user.balance }}</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                    {% endif %}
+
+                    {% if inactive_users %}
+                    <div class="alert alert-info">
+                        <h6><i class="fas fa-info-circle"></i> Inactive Meals</h6>
+                        <p class="mb-0">{{ inactive_users.count }} users have inactive meals</p>
+                    </div>
+                    {% endif %}
+
+                    {% if not low_balance_users and not inactive_users %}
+                    <div class="alert alert-success">
+                        <i class="fas fa-check-circle"></i> All systems are running smoothly.
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+.meal-status-active {
+    color: #28a745;
+    font-weight: bold;
+}
+.meal-status-inactive {
+    color: #dc3545;
+    font-weight: bold;
+}
+.card {
+    box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
+}
+.card-body {
+    padding: 1rem;
+}
+</style>
+{% endblock %}
